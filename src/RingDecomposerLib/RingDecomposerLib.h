@@ -241,6 +241,21 @@ unsigned RDL_getEdgesForURF(const RDL_data *data, unsigned index,
                             RDL_edge **RDL_edge_array_ptr);
 
 /**
+ * @brief Gives the edges of an URF as edge ids (the values returned by
+ * \ref RDL_addUEdge), in ascending order.
+ * @return the number of edges in this URF, \ref RDL_INVALID_RESULT on failure
+ * @param data pointer to the \ref RDL_data holding the calculation results.
+ * @param index the index of the URF
+ * @param edge_id_array_ptr pointer that points to the result array
+ * @note Result has to be deallocated using `free(*edge_id_array_ptr)`
+ * (RDKit addition)
+ */
+#define RDL_HAS_GET_EDGE_IDS_FOR_URF 1
+RDL_API
+unsigned RDL_getEdgeIdsForURF(const RDL_data *data, unsigned index,
+                              unsigned **edge_id_array_ptr);
+
+/**
  * @brief Gives the nodes of an RCF identified with its index in an array of \ref RDL_node.
  * @return the number of nodes in the RCF, \ref RDL_INVALID_RESULT on failure
  * @param data pointer to the \ref RDL_data holding the calculation results.

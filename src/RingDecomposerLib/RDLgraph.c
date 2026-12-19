@@ -24,30 +24,36 @@
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+
+#include "RDLmem.h"
 
 #include "RDLutility.h"
 
-/** initializes a new graph with the value |V| and the array degree, then
-  allocates enough space for 'adjList', so that they can be filled.
-  E is set to 0, edges are added later.*/
-static void RDL_initGraph(RDL_graph *gra, unsigned V, unsigned *degree, char owns_edges)
+/* number of adjacency entries per vertex stored inside the graph's block */
+#define RDL_INLINE_DEGREE 4
+
+/** initializes a new graph with |V| vertices and no edges.
+  The adjacency lists, degrees and space for RDL_INLINE_DEGREE neighbors per
+  vertex are part of the graph's allocation (see RDL_initNewGraph_g).
+  Vertices with more neighbors get their own array (see RDL_addEdge).*/
+static void RDL_initGraph(RDL_graph *gra, unsigned V, char owns_edges)
 {
   unsigned i;
-  RDL_edge **adjList;
+  RDL_edge *adjStore;
 
   gra->V = V;
   gra->E = 0;
-  gra->degree = degree;
+  gra->pool = NULL;
 
-  adjList = malloc(V * sizeof(*adjList));
+  gra->adjList = (RDL_edge **)(gra + 1);
+  adjStore = (RDL_edge *)(gra->adjList + V);
+  gra->degree = (unsigned *)(adjStore + (size_t)V * RDL_INLINE_DEGREE);
   for(i=0; i<V; ++i)
   {
-    if(degree[i] > 0)
-    {
-      adjList[i] = malloc(degree[i] * sizeof(**adjList));
-    }
+    gra->degree[i] = 0;
+    gra->adjList[i] = adjStore + (size_t)i * RDL_INLINE_DEGREE;
   }
-  gra->adjList = adjList;
 
   if (owns_edges) {
     gra->edgesAlloced = 64;
@@ -118,23 +124,24 @@ void RDL_deleteGraph(RDL_graph *gra)
 {
   unsigned i;
   assert(gra != NULL);
+  if(gra->pool)
+  {
+    /* everything belonging to this graph lives in its pool */
+    RDL_pool_delete(gra->pool);
+    return;
+  }
   if(gra->edges)
   {
-    for(i=0; i<gra->E; ++i)
-    {
-      free(gra->edges[i]);
-    }
     free(gra->edges);
   }
   for(i=0; i<gra->V; ++i)
   {
-    if(gra->degree[i] > 0)
+    if(gra->degree[i] > RDL_INLINE_DEGREE)
     {
       free(gra->adjList[i]);
     }
   }
-  free(gra->adjList);
-  free(gra->degree);
+  /* degree and adjList are part of the graph's block */
   free(gra);
 }
 
@@ -164,15 +171,10 @@ void RDL_printGraph(const RDL_graph *graph)
 
 RDL_graph *RDL_initNewGraph_g(unsigned V, char owns_edges)
 {
-  RDL_graph *graph = malloc(sizeof(*graph));
-  unsigned *degree;
-  unsigned i;
-  degree = malloc(V * sizeof(*degree));
-  for(i=0; i<V; ++i)
-  {
-    degree[i] = 0;
-  }
-  RDL_initGraph(graph,V,degree,owns_edges);
+  /* graph, adjacency list pointers, inline adjacency storage and degrees */
+  RDL_graph *graph = malloc(sizeof(*graph) + V * sizeof(RDL_edge *) +
+      (size_t)V * RDL_INLINE_DEGREE * sizeof(RDL_edge) + V * sizeof(unsigned));
+  RDL_initGraph(graph,V,owns_edges);
 
   return graph;
 }
@@ -180,6 +182,7 @@ RDL_graph *RDL_initNewGraph_g(unsigned V, char owns_edges)
 void RDL_addEdge(RDL_graph *gra, unsigned from, unsigned to)
 {
   unsigned i;
+  RDL_edge *adj;
 
   /* loops */
   if (from == to) {
@@ -194,13 +197,22 @@ void RDL_addEdge(RDL_graph *gra, unsigned from, unsigned to)
   }
   ++gra->E;
   ++gra->degree[from];
-  if(gra->degree[from] == 1)/*was 0, has never been initialized*/
+  /*
+   * the first RDL_INLINE_DEGREE neighbors are stored inside the graph's block,
+   * then the vertex gets its own array, whose capacity is doubled whenever
+   * it is full (capacities are powers of 2)
+   */
+  if(gra->degree[from] == RDL_INLINE_DEGREE + 1)
   {
-    gra->adjList[from] = malloc(gra->degree[from] * sizeof(*gra->adjList[from]));
+    adj = malloc(2 * RDL_INLINE_DEGREE * sizeof(*adj));
+    memcpy(adj, gra->adjList[from], RDL_INLINE_DEGREE * sizeof(*adj));
+    gra->adjList[from] = adj;
   }
-  else
+  else if(gra->degree[from] > RDL_INLINE_DEGREE + 1 &&
+          !((gra->degree[from] - 1) & (gra->degree[from] - 2)))
   {
-    gra->adjList[from] = realloc(gra->adjList[from], gra->degree[from] *
+    /* the old degree was a full power of 2 */
+    gra->adjList[from] = realloc(gra->adjList[from], 2 * (gra->degree[from] - 1) *
                                  sizeof(*gra->adjList[from]));
   }
   gra->adjList[from][ gra->degree[from]-1 ][0] = to;
@@ -220,7 +232,6 @@ static unsigned RDL_addToEdgeArray(RDL_graph *gra, unsigned from, unsigned to)
     gra->edgesAlloced *= 2;
     gra->edges = realloc(gra->edges, gra->edgesAlloced * sizeof(*gra->edges));
   }
-  gra->edges[gra->E-1] = malloc(2 * sizeof(**gra->edges));
   gra->edges[gra->E-1][0] = from;
   gra->edges[gra->E-1][1] = to;
 

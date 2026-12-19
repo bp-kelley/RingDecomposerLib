@@ -42,8 +42,9 @@ struct RDL_graph {
   unsigned V, E; /*number of vertices/edges*/
   unsigned *degree; /*array storing how many vertices are adjacent to each vertex*/
   RDL_edge **adjList; /*the vertices are stored with their index (0 to |V|-1)*/
-  unsigned **edges; /*array containing pairs of vertices as edges*/
+  unsigned (*edges)[2]; /*array containing pairs of vertices as edges*/
   unsigned edgesAlloced; /*space alloced for this many edges in 'edges' array*/
+  struct RDL_pool *pool; /*memory pool owned by graphs created with RDL_initNewGraph, NULL otherwise*/
 };
 
 /** initializes a new Graph that edges can be added to (allocates space for it) */

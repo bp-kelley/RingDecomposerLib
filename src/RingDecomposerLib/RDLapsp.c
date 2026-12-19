@@ -23,93 +23,133 @@
 #include <stdlib.h>
 #include <limits.h>
 #include <stdio.h>
+#include <string.h>
+
+#include "RDLmem.h"
 
 #include "RDLgraph.h"
 #include "RDLutility.h"
 
 static void RDL_initializeSPathInfo(RDL_sPathInfo *info, RDL_graph *gra)
 {
-  unsigned i;
-  info->pred = RDL_alloc2DUIntArray(gra->V, gra->V);
-  info->dist = RDL_alloc2DUIntArray(gra->V, gra->V);
-  info->reachable = RDL_alloc2DCharArray(gra->V, gra->V);
-  info->dPaths = malloc(gra->V * sizeof(*info->dPaths));
-  for(i=0; i<gra->V; ++i)
-  {
-    info->dPaths[i] = RDL_initNewGraph_g(gra->V, 0);
-  }
+  const unsigned V = gra->V;
+
+  info->pred = RDL_alloc2DUIntArray(V, V);
+  info->dist = RDL_alloc2DUIntArray(V, V);
+  info->reachable = RDL_alloc2DCharBlock(V, V);
+
+  info->V = V;
+  /* filled by RDL_findCycleFams */
+  info->dPaths = malloc(V * sizeof(*info->dPaths));
+  memset(info->dPaths, 0, V * sizeof(*info->dPaths));
 }
 
 static void RDL_findpaths(RDL_sPathInfo *spi, RDL_graph *gra)
 {
-  const unsigned INFINITY = UINT_MAX;
-  unsigned i,j,w,adj,run;
-  unsigned q_head, q_nextfree, q_size;
-  char *color = malloc(gra->V * sizeof(*color));
-  unsigned *queue = malloc(gra->V * sizeof(*queue));
+  const unsigned V = gra->V;
+  unsigned i,j,w,adj,run,deg_w,dist_w1;
+  unsigned q_head, q_nextfree;
+  unsigned *dist, *pred;
+  char *reachable;
+  const RDL_edge *adj_w;
+  char *visited = malloc(V * sizeof(*visited));
+  unsigned *queue = malloc(V * sizeof(*queue));
+  /*
+   * position of each vertex in the ordering used by Vismara's algorithm:
+   * j precedes i if deg(j) < deg(i) or deg(j) == deg(i) and j < i
+   */
+  unsigned *rank = malloc(V * sizeof(*rank));
+  unsigned *count = malloc((V + 1) * sizeof(*count));
+
+  /* counting sort by degree (stable, so ties are ordered by index) */
+  memset(count, 0, (V + 1) * sizeof(*count));
+  for(i=0; i<V; ++i)
+  {
+    ++count[gra->degree[i] < V ? gra->degree[i] : V];
+  }
+  for(i=0, w=0; i<=V; ++i)
+  {
+    j = count[i];
+    count[i] = w;
+    w += j;
+  }
+  for(i=0; i<V; ++i)
+  {
+    rank[i] = count[gra->degree[i] < V ? gra->degree[i] : V]++;
+  }
 
   for(run=1; run<3; ++run) /*2 run throughs to get Vr correct*/
   {
-    for(i=0; i<gra->V; ++i)
+    for(i=0; i<V; ++i)
     {
+      dist = spi->dist[i];
+      pred = spi->pred[i];
+      reachable = spi->reachable[i];
       /*initialization*/
-      q_head=0;
-      q_nextfree=0;
-      q_size=0;
-      for(j=0; j<gra->V; ++j)
+      if(run==1)
       {
-        if(run==1)
-        {
-          spi->dist[i][j] = INFINITY;
-          spi->pred[i][j] = INFINITY;
-          spi->reachable[i][j] = 0;
-        }
-        color[j] = 'w'; /*white*/
+        memset(dist, 0xff, V * sizeof(*dist)); /* UINT_MAX */
+        memset(pred, 0xff, V * sizeof(*pred)); /* UINT_MAX */
+        memset(reachable, 0, V * sizeof(*reachable));
       }
-      spi->dist[i][i] = 0;
-      spi->pred[i][i] = i;
-      color[i] = 'b'; /*black*/
-      queue[q_nextfree]=i; /*enqueue*/
-      ++q_nextfree; /*enqueue*/
-      ++q_size; /*enqueue*/
+      memset(visited, 0, V * sizeof(*visited));
+      dist[i] = 0;
+      pred[i] = i;
+      visited[i] = 1;
+      q_head = 0;
+      q_nextfree = 0;
+      queue[q_nextfree++] = i; /*enqueue*/
 
-      while(q_size > 0)
+      if(run==1)
       {
-        w = queue[q_head]; /*deqeue*/
-        ++q_head; /*dequeue*/
-        --q_size; /*dequeue*/
-        for(adj=0; adj<gra->degree[w]; ++adj) /*for each node adj to w*/
+        /* BFS restricted to the vertices preceding i in the ordering */
+        while(q_head < q_nextfree)
         {
-          j=gra->adjList[w][adj][0];
-          /*if j precedes i in order (only first run)*/
-          if(run==2 || ((gra->degree[j] == gra->degree[i]) && j<i) ||
-          gra->degree[j] < gra->degree[i])
-          if(color[j] == 'w') /*unvisited*/
+          w = queue[q_head++]; /*dequeue*/
+          adj_w = gra->adjList[w];
+          deg_w = gra->degree[w];
+          dist_w1 = dist[w] + 1;
+          for(adj=0; adj<deg_w; ++adj) /*for each node adj to w*/
           {
-            if(run==2)
-            {/*if in the 2nd run a dist gets shorter*/
-              if(spi->dist[i][w]+1 < spi->dist[i][j])
-              {/*not element of Vr*/
-                spi->reachable[i][j] = 0;
-              }
-            }
-            if(run==1 || (spi->dist[i][w]+1 < spi->dist[i][j]))
-            {/*if 2nd run and dist stays the same, pred shouldn't
-            change to keep the shortest path along ordering*/
-              /*predecessor of j on a shortest path from i to j*/
-              spi->pred[i][j] = w;
-            }
-            if(spi->dist[i][j] > spi->dist[i][w]+1)
+            j = adj_w[adj][0];
+            if(rank[j] < rank[i] && !visited[j])
             {
-              spi->dist[i][j] = spi->dist[i][w] + 1;
+              /*predecessor of j on a shortest path from i to j*/
+              pred[j] = w;
+              dist[j] = dist_w1;
+              visited[j] = 1;
+              queue[q_nextfree++] = j; /*enqueue*/
+              reachable[j] = 1;
             }
-            color[j] = 'b';
-            queue[q_nextfree] = j; /*enqueue*/
-            ++q_nextfree; /*enqueue*/
-            ++q_size; /*enqueue*/
-            if(run==1)
-            {/*reachable should not change to 1 in the 2nd run*/
-              spi->reachable[i][j] = 1;
+          }
+        }
+      }
+      else
+      {
+        /*
+         * unrestricted BFS: if a distance gets shorter the vertex is not
+         * in Vr; if it stays the same pred is kept, so the shortest path
+         * follows the ordering
+         */
+        while(q_head < q_nextfree)
+        {
+          w = queue[q_head++]; /*dequeue*/
+          adj_w = gra->adjList[w];
+          deg_w = gra->degree[w];
+          dist_w1 = dist[w] + 1;
+          for(adj=0; adj<deg_w; ++adj) /*for each node adj to w*/
+          {
+            j = adj_w[adj][0];
+            if(!visited[j])
+            {
+              if(dist_w1 < dist[j])
+              {
+                reachable[j] = 0;
+                pred[j] = w;
+                dist[j] = dist_w1;
+              }
+              visited[j] = 1;
+              queue[q_nextfree++] = j; /*enqueue*/
             }
           }
         }
@@ -117,7 +157,9 @@ static void RDL_findpaths(RDL_sPathInfo *spi, RDL_graph *gra)
     }
   }
 
-  free(color);
+  free(count);
+  free(rank);
+  free(visited);
   free(queue);
 }
 
@@ -136,10 +178,10 @@ void RDL_deleteAPSP(RDL_sPathInfo *info, unsigned V)
   unsigned i;
   RDL_delete2DUIntArray(info->pred, V);
   RDL_delete2DUIntArray(info->dist, V);
-  RDL_delete2DCharArray(info->reachable, V);
+  RDL_delete2DCharBlock(info->reachable);
   for(i=0; i<V; ++i)
   {
-    RDL_deleteGraph(info->dPaths[i]);
+    free(info->dPaths[i]);
   }
   free(info->dPaths);
   free(info);

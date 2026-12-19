@@ -27,6 +27,8 @@ unsigned **RDL_alloc2DUIntArray(unsigned n, unsigned m);
 char **RDL_alloc2DCharArray(unsigned n, unsigned m);
 void RDL_delete2DUIntArray(unsigned **arr, unsigned n);
 void RDL_delete2DCharArray(char **arr, unsigned n);
+char **RDL_alloc2DCharBlock(unsigned n, unsigned m);
+void RDL_delete2DCharBlock(char **arr);
 
 void RDL_print2DUIntArray(unsigned **arr, unsigned n, unsigned m);
 void RDL_print2DCharArray(char **arr, unsigned n, unsigned m);

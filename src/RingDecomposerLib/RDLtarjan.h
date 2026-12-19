@@ -29,7 +29,7 @@ struct RDL_BCCGraph {
 
     RDL_graph** bcc_graphs;
 
-    unsigned** edge_to_bcc_mapping;
+    unsigned (*edge_to_bcc_mapping)[2];
     unsigned** node_to_bcc_mapping;
     unsigned* nof_bcc_per_node;
 

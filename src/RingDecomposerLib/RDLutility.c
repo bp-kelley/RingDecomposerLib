@@ -25,19 +25,30 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "RDLmem.h"
+
 RDL_outputFunction RDL_outputFunc = RDL_writeNothing;
 
+/*
+ * unsigned 2D arrays are allocated as one block: the row pointers followed
+ * by the rows. They must be released with RDL_delete2DUIntArray.
+ */
 unsigned **RDL_alloc2DUIntArray(unsigned n, unsigned m)
 {
   unsigned i;
-  unsigned **arr = malloc(n * sizeof(*arr));
+  unsigned **arr = malloc(n * sizeof(*arr) + (size_t)n * m * sizeof(**arr));
+  unsigned *rows = (unsigned *)(arr + n);
   for(i=0; i<n; ++i)
   {
-    arr[i] = malloc(m*sizeof(**arr));
+    arr[i] = rows + (size_t)i * m;
   }
   return arr;
 }
 
+/*
+ * char 2D arrays are handed to users (RDL_translateCycArray), who may move
+ * rows between arrays, so every row is a separate allocation
+ */
 char **RDL_alloc2DCharArray(unsigned n, unsigned m)
 {
   unsigned i;
@@ -49,12 +60,22 @@ char **RDL_alloc2DCharArray(unsigned n, unsigned m)
   return arr;
 }
 
-void RDL_delete2DUIntArray(unsigned **arr, unsigned n)
+/* char 2D array in one block, release with RDL_delete2DCharBlock */
+char **RDL_alloc2DCharBlock(unsigned n, unsigned m)
 {
   unsigned i;
-  for (i = 0; i < n; ++i) {
-    free(arr[i]);
+  char **arr = malloc(n * sizeof(*arr) + (size_t)n * m * sizeof(**arr));
+  char *rows = (char *)(arr + n);
+  for(i=0; i<n; ++i)
+  {
+    arr[i] = rows + (size_t)i * m;
   }
+  return arr;
+}
+
+void RDL_delete2DUIntArray(unsigned **arr, unsigned n)
+{
+  (void)n;
   free(arr);
 }
 
@@ -64,6 +85,11 @@ void RDL_delete2DCharArray(char **arr, unsigned n)
   for (i = 0; i < n; ++i) {
     free(arr[i]);
   }
+  free(arr);
+}
+
+void RDL_delete2DCharBlock(char **arr)
+{
   free(arr);
 }
 

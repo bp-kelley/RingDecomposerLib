@@ -24,55 +24,101 @@
 #include <limits.h>
 #include <stdio.h>
 
+#include "RDLmem.h"
+
 #include "RDLapsp.h"
 #include "RDLgraph.h"
 
+/* scratch space for RDL_pathsShareOnlyStart: a vertex is marked if
+   mark[vertex] == stamp, so no clearing is needed between calls */
+typedef struct RDL_pathMarks {
+  unsigned *mark;
+  unsigned stamp;
+  unsigned V;
+} RDL_pathMarks;
+
 /** returns 1 if the intersection of P(r,y) and P(r,z) is equal to {r};
 0 otherwise */
-static int RDL_pathsShareOnlyStart(unsigned r, unsigned y, unsigned z, RDL_graph *gra, RDL_sPathInfo *spi)
+static int RDL_pathsShareOnlyStart(unsigned r, unsigned y, unsigned z,
+    RDL_pathMarks *marks, RDL_sPathInfo *spi)
 {
-  unsigned result = 0, i, pnt, count=0;
-  unsigned *vertInRY, *vertInRZ; /*edges in P(r,y) and P(r,z)*/
-  vertInRY = malloc(gra->V * sizeof(*vertInRY));
-  vertInRZ = malloc(gra->V * sizeof(*vertInRZ));
+  unsigned i, pnt;
+  const unsigned *pred = spi->pred[r];
 
-  for(i=0; i<gra->V; ++i)
+  if(++marks->stamp == 0)
   {
-    vertInRY[i] = 0;
-    vertInRZ[i] = 0;
-  }
-  vertInRY[y] = 1;
-  vertInRZ[z] = 1;
-  /*find out which vertices are on the path P(r,y)*/
-  pnt = y;
-  do
-  {
-    pnt = spi->pred[r][pnt];
-    vertInRY[pnt] = 1;
-  }while(pnt != r);
-  /*find out which vertices are on the path P(r,z)*/
-  pnt = z;
-  do
-  {
-    pnt = spi->pred[r][pnt];
-    vertInRZ[pnt] = 1;
-  }while(pnt != r);
-  /*find out if more than one vertex is shared by the paths*/
-  for(i=0; i<gra->V && count<2; ++i)
-  {
-    if(vertInRY[i] == 1 && vertInRZ[i] == 1)
+    for(i=0; i<marks->V; ++i)
     {
-      ++count;
+      marks->mark[i] = 0;
+    }
+    marks->stamp = 1;
+  }
+  /* mark the vertices on the path P(r,y) (both paths end in r) */
+  pnt = y;
+  while(pnt != r)
+  {
+    marks->mark[pnt] = marks->stamp;
+    pnt = pred[pnt];
+  }
+  /* r must be the only vertex of P(r,z) that is also on P(r,y) */
+  pnt = z;
+  while(pnt != r)
+  {
+    if(marks->mark[pnt] == marks->stamp)
+    {
+      return 0;
+    }
+    pnt = pred[pnt];
+  }
+  return 1;
+}
+
+/*
+ * scratch space to collect the edges of the dPaths graph of one vertex r.
+ * In a dPaths graph no vertex has more neighbors than in the graph itself.
+ */
+typedef struct RDL_dPathBuilder {
+  unsigned *degree; /* number of neighbors collected per vertex */
+  unsigned *start; /* start of the neighbors of each vertex in nbrs */
+  unsigned *nbrs;
+  unsigned V;
+} RDL_dPathBuilder;
+
+/* add the edge from->to to the dPaths graph being built */
+static void RDL_addDPathEdge(RDL_dPathBuilder *builder, unsigned from, unsigned to)
+{
+  unsigned i;
+  unsigned *nbrs = builder->nbrs + builder->start[from];
+  for(i=0; i<builder->degree[from]; ++i) {
+    if(nbrs[i] == to) {
+      /*edge already exists*/
+      return;
     }
   }
-  /*if r is the only shared vertex of the two paths return 1*/
-  if(count == 1 && (vertInRY[r] == 1) && (vertInRZ[r] == 1))
-  {
-    result = 1;
-  }
+  nbrs[builder->degree[from]++] = to;
+}
 
-  free(vertInRY);
-  free(vertInRZ);
+/* store the collected dPaths graph in compressed form and reset the builder */
+static unsigned *RDL_finishDPath(RDL_dPathBuilder *builder)
+{
+  unsigned i, j, nofEdges = 0;
+  const unsigned V = builder->V;
+  unsigned *result, *nbrs;
+
+  for(i=0; i<V; ++i) {
+    nofEdges += builder->degree[i];
+  }
+  result = malloc((V + 1 + nofEdges) * sizeof(*result));
+  nbrs = result + V + 1;
+  nofEdges = 0;
+  for(i=0; i<V; ++i) {
+    result[i] = nofEdges;
+    for(j=0; j<builder->degree[i]; ++j) {
+      nbrs[nofEdges++] = builder->nbrs[builder->start[i] + j];
+    }
+    builder->degree[i] = 0;
+  }
+  result[V] = nofEdges;
   return result;
 }
 
@@ -170,7 +216,24 @@ static void RDL_vismara(RDL_cfURF *rc, RDL_graph *gra, RDL_sPathInfo *spi)
   unsigned rv,yv,zv,pv,qv; /*variables as in Vismara's algorithm, extended by a 'v'*/
   unsigned *evenCand; /*'S' in Vismara's algorithm*/
   unsigned nofCandidates = 0;
+  RDL_pathMarks marks;
+  RDL_dPathBuilder builder;
   evenCand = malloc(gra->V * sizeof(*evenCand));
+  builder.V = gra->V;
+  builder.degree = malloc(gra->V * sizeof(*builder.degree));
+  builder.start = malloc(gra->V * sizeof(*builder.start));
+  builder.nbrs = malloc(2 * gra->E * sizeof(*builder.nbrs));
+  for(i = 0, j = 0; i < gra->V; ++i) {
+    builder.degree[i] = 0;
+    builder.start[i] = j;
+    j += gra->degree[i];
+  }
+  marks.V = gra->V;
+  marks.stamp = 0;
+  marks.mark = malloc(gra->V * sizeof(*marks.mark));
+  for(i = 0; i < gra->V; ++i) {
+    marks.mark[i] = 0;
+  }
 
   for(rv = 0; rv < gra->V; ++rv) {
     for(yv = 0; yv < gra->V; ++yv) {
@@ -188,13 +251,13 @@ static void RDL_vismara(RDL_cfURF *rc, RDL_graph *gra, RDL_sPathInfo *spi)
             else if(spi->dist[rv][zv] != spi->dist[rv][yv] + 1
                 && (gra->degree[zv] < gra->degree[yv] ||
                     (gra->degree[zv] == gra->degree[yv] && zv<yv))
-                && RDL_pathsShareOnlyStart(rv, yv, zv, gra, spi) == 1) {
+                && RDL_pathsShareOnlyStart(rv, yv, zv, &marks, spi) == 1) {
               /*add odd cycle rv-yv rv-zv zv-yv*/
               RDL_addOdd(rv, yv, zv, gra, spi, rc);
             }
             /*to fill dPaths in sPathInfo with the edges to r*/
             if(spi->dist[rv][zv] == 1) {
-              RDL_addEdge(spi->dPaths[rv], zv, rv);
+              RDL_addDPathEdge(&builder, zv, rv);
             }
           }
         }
@@ -203,7 +266,7 @@ static void RDL_vismara(RDL_cfURF *rc, RDL_graph *gra, RDL_sPathInfo *spi)
           pv = evenCand[i];
           for(j = i+1; j < nofCandidates; ++j) {
             qv = evenCand[j];
-            if((RDL_pathsShareOnlyStart(rv, pv, qv, gra, spi) == 1)) {
+            if((RDL_pathsShareOnlyStart(rv, pv, qv, &marks, spi) == 1)) {
               /*add even cycle rv-pv rv-qv pv-yv-qv*/
               RDL_addEven(rv, pv, yv, qv, gra, spi, rc);
             }
@@ -212,12 +275,17 @@ static void RDL_vismara(RDL_cfURF *rc, RDL_graph *gra, RDL_sPathInfo *spi)
         /*to fill dPaths in sPathInfo/fill U_r (see Vismara)*/
         for(i = 0; i < nofCandidates; ++i) {
           pv = evenCand[i];
-          RDL_addEdge(spi->dPaths[rv], yv, pv);
+          RDL_addDPathEdge(&builder, yv, pv);
         }
       }
     }
+    spi->dPaths[rv] = RDL_finishDPath(&builder);
   }
 
+  free(builder.nbrs);
+  free(builder.start);
+  free(builder.degree);
+  free(marks.mark);
   free(evenCand);
 }
 

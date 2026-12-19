@@ -24,6 +24,8 @@
 #include <limits.h>
 #include <stdlib.h>
 
+#include "RDLmem.h"
+
 #include "RDLgraph.h"
 #include "RDLstack.h"
 
@@ -40,28 +42,19 @@ typedef struct RDL_dfsStackElement {
  * modified to work with an explicit stack:
  * the stack emulates the recursion by visiting nodes
  * twice
+ *
+ * dfs_stack has room for all vertices (each vertex is pushed once),
+ * edge_stack for all edges (each edge is pushed once)
  */
 static void RDL_tarjanVisit(const RDL_graph* graph, unsigned start, unsigned* d,
     unsigned* low, unsigned* time, unsigned* curr_bcc, unsigned* bcc,
-    RDL_stack* edge_stack)
+    unsigned* edge_stack, unsigned* edge_top, RDL_dfsStackElement* dfs_stack)
 {
   unsigned j, v, curr_edge, uv_edge, u, parent;
-  unsigned *element;
-  unsigned *edge_elements;
-  unsigned next_free_edge_element = 0;
-
+  unsigned dfs_top = 0;
   RDL_dfsStackElement *dfs_element, *dfs_element_new;
-  RDL_stack* dfs_stack;
 
-  RDL_dfsStackElement *dfs_elements;
-  unsigned next_free_dfs_element = 0;
-
-  dfs_stack = RDL_stack_new();
-
-  dfs_elements = malloc(graph->V * sizeof(*dfs_elements));
-  dfs_element = &(dfs_elements[next_free_dfs_element]);
-  ++next_free_dfs_element;
-
+  dfs_element = &dfs_stack[dfs_top++];
   dfs_element->u = start;
   dfs_element->parent = UINT_MAX;
   dfs_element->j = 0;
@@ -70,13 +63,9 @@ static void RDL_tarjanVisit(const RDL_graph* graph, unsigned start, unsigned* d,
   d[start] = *time;
   low[start] = d[start];
 
-  RDL_stack_push(dfs_stack, dfs_element);
+  while (dfs_top > 0) {
 
-  edge_elements = malloc(graph->E * sizeof(*edge_elements));
-
-  while (!RDL_stack_empty(dfs_stack)) {
-
-    dfs_element = RDL_stack_top(dfs_stack);
+    dfs_element = &dfs_stack[dfs_top - 1];
     u = dfs_element->u;
     parent = dfs_element->parent;
     j = dfs_element->j;
@@ -84,28 +73,25 @@ static void RDL_tarjanVisit(const RDL_graph* graph, unsigned start, unsigned* d,
     /* while there is one node left in it's adjacency list */
     if (j < graph->degree[u]) {
       v = graph->adjList[u][j][0];
-      uv_edge = RDL_edgeId(graph, u, v);
+      /* the adjacency list stores the edge id */
+      uv_edge = graph->adjList[u][j][1];
 
       /* if looking at this node this neighbour the first time */
       if (d[v] == 0) {
         /* DO NOT ADVANCE j, we'll be looking at this node again */
         /* push edge onto edge_stack as in tarjan's */
-        edge_elements[next_free_edge_element] = uv_edge;
-        RDL_stack_push(edge_stack, &(edge_elements[next_free_edge_element]));
-        ++next_free_edge_element;
+        edge_stack[(*edge_top)++] = uv_edge;
 
         ++(*time);
         d[v] = *time;
         low[v] = d[v];
 
         /* and recurse */
-        dfs_element_new = &(dfs_elements[next_free_dfs_element]);
-        ++next_free_dfs_element;
+        dfs_element_new = &dfs_stack[dfs_top++];
         dfs_element_new->u = v;
         dfs_element_new->parent = u;
         dfs_element_new->j = 0;
         dfs_element_new->expected_time = UINT_MAX;
-        RDL_stack_push(dfs_stack, dfs_element_new);
         /*
          * THIS IS IMPORTANT: this is the time we expect for v to
          * be discovered when we come back to u
@@ -126,10 +112,7 @@ static void RDL_tarjanVisit(const RDL_graph* graph, unsigned start, unsigned* d,
           low[u] = low[u] < low[v] ? low[u] : low[v];
           if (low[v] >= d[u]) {
             do {
-              element = RDL_stack_top(edge_stack);
-              curr_edge = *element;
-              RDL_stack_pop(edge_stack);
-
+              curr_edge = edge_stack[--(*edge_top)];
               bcc[curr_edge] = *curr_bcc;
             } while (curr_edge != uv_edge);
             ++(*curr_bcc);
@@ -141,22 +124,16 @@ static void RDL_tarjanVisit(const RDL_graph* graph, unsigned start, unsigned* d,
          */
         else if (d[v] < d[u] && v != parent) {
           /* do tarjan's stuff */
-          edge_elements[next_free_edge_element] = uv_edge;
-          RDL_stack_push(edge_stack, &(edge_elements[next_free_edge_element]));
-          ++next_free_edge_element;
+          edge_stack[(*edge_top)++] = uv_edge;
           low[u] = low[u] < d[v] ? low[u] : d[v];
         }
       }
     }
     else {
       /* if there is no neighbour left => u is finished and goes from stack */
-      RDL_stack_pop(dfs_stack);
+      --dfs_top;
     }
   }
-
-  free(edge_elements);
-  free(dfs_elements);
-  RDL_stack_delete(dfs_stack);
 }
 
 /* perform tarjan's algorithm */
@@ -164,7 +141,8 @@ static unsigned RDL_tarjan(const RDL_graph* graph,
                     unsigned** bcc)
 {
   unsigned *d, *low, u, time, curr_bcc, i;
-  RDL_stack* edge_stack;
+  unsigned *edge_stack, edge_top = 0;
+  RDL_dfsStackElement *dfs_stack;
 
   d = malloc(graph->V * sizeof(*d));
   low = malloc(graph->V * sizeof(*low));
@@ -173,7 +151,8 @@ static unsigned RDL_tarjan(const RDL_graph* graph,
     (*bcc)[i] = 0;
   }
 
-  edge_stack = RDL_stack_new();
+  edge_stack = malloc(graph->E * sizeof(*edge_stack));
+  dfs_stack = malloc(graph->V * sizeof(*dfs_stack));
 
   time = 0;
   curr_bcc = 1;
@@ -185,14 +164,15 @@ static unsigned RDL_tarjan(const RDL_graph* graph,
 
   for (u = 0; u < graph->V; ++u) {
     if (d[u] == 0) {
-      RDL_tarjanVisit(graph, u, d, low, &time, &curr_bcc, *bcc, edge_stack);
+      RDL_tarjanVisit(graph, u, d, low, &time, &curr_bcc, *bcc,
+          edge_stack, &edge_top, dfs_stack);
     }
   }
 
   free(d);
   free(low);
-
-  RDL_stack_delete(edge_stack);
+  free(edge_stack);
+  free(dfs_stack);
 
   return (curr_bcc-1);
 }
@@ -240,7 +220,6 @@ RDL_BCCGraph* RDL_tarjanBCC(const RDL_graph* graph)
   result->edge_to_bcc_mapping = malloc(graph->E * sizeof(*result->edge_to_bcc_mapping));
 
   for (i = 0; i < graph->E; ++i) {
-    result->edge_to_bcc_mapping[i] = malloc(2 * sizeof(**result->edge_to_bcc_mapping));
     result->edge_to_bcc_mapping[i][0] = RDL_NO_RINGSYSTEM;
     result->edge_to_bcc_mapping[i][1] = RDL_NO_RINGSYSTEM;
   }
@@ -250,6 +229,13 @@ RDL_BCCGraph* RDL_tarjanBCC(const RDL_graph* graph)
   for (i = 0; i < nof_nontrivial_bcc; ++i) {
     result->edge_from_bcc_mapping[i] = NULL;
     result->nof_edges_per_bcc[i] = 0;
+  }
+  /* the number of edges per BCC is known, a BCC never has more nodes than edges */
+  for (i = 0; i < nof_bcc; ++i) {
+    if (non_trivial_mapping[i] != RDL_NO_RINGSYSTEM) {
+      result->edge_from_bcc_mapping[non_trivial_mapping[i]] =
+          malloc(bcc_size[i] * sizeof(**result->edge_from_bcc_mapping));
+    }
   }
 
   result->node_to_bcc_mapping = malloc(graph->V * sizeof(*result->node_to_bcc_mapping));
@@ -264,6 +250,12 @@ RDL_BCCGraph* RDL_tarjanBCC(const RDL_graph* graph)
   for (i = 0; i < nof_nontrivial_bcc; ++i) {
     result->node_from_bcc_mapping[i] = NULL;
     result->nof_nodes_per_bcc[i] = 0;
+  }
+  for (i = 0; i < nof_bcc; ++i) {
+    if (non_trivial_mapping[i] != RDL_NO_RINGSYSTEM) {
+      result->node_from_bcc_mapping[non_trivial_mapping[i]] =
+          malloc(bcc_size[i] * sizeof(**result->node_from_bcc_mapping));
+    }
   }
 
   result->nof_bcc = nof_nontrivial_bcc;
@@ -280,8 +272,6 @@ RDL_BCCGraph* RDL_tarjanBCC(const RDL_graph* graph)
     u = non_trivial_mapping[curr_bcc - 1];
     result->edge_to_bcc_mapping[i][0] = u;
     result->edge_to_bcc_mapping[i][1] = result->nof_edges_per_bcc[u]++;
-    result->edge_from_bcc_mapping[u] = realloc(result->edge_from_bcc_mapping[u],
-        result->nof_edges_per_bcc[u] * sizeof(**result->edge_from_bcc_mapping));
     result->edge_from_bcc_mapping[u][result->nof_edges_per_bcc[u] - 1] = i;
 
     for (k = 0; k <= 1; ++k) {
@@ -301,15 +291,13 @@ RDL_BCCGraph* RDL_tarjanBCC(const RDL_graph* graph)
         result->node_to_bcc_mapping[node][2*(result->nof_bcc_per_node[node] - 1)] = u;
         result->node_to_bcc_mapping[node][2*(result->nof_bcc_per_node[node] - 1)+1] = result->nof_nodes_per_bcc[u]++;
 
-        result->node_from_bcc_mapping[u] = realloc(result->node_from_bcc_mapping[u],
-            result->nof_nodes_per_bcc[u] * sizeof(**result->node_from_bcc_mapping));
         result->node_from_bcc_mapping[u][result->nof_nodes_per_bcc[u]-1] = node;
       }
     }
   }
 
   for (u = 0; u < nof_nontrivial_bcc; ++u) {
-    result->bcc_graphs[u] = RDL_initNewGraph(result->nof_nodes_per_bcc[u]);
+    result->bcc_graphs[u] = RDL_initNewGraph_g(result->nof_nodes_per_bcc[u], 1);
   }
 
   for (i = 0; i < graph->E; ++i) {
@@ -335,7 +323,7 @@ RDL_BCCGraph* RDL_tarjanBCC(const RDL_graph* graph)
         assert(0);
       }
     }
-    RDL_addUEdge(result->bcc_graphs[u], ii[0], ii[1]);
+    RDL_addUEdge_g(result->bcc_graphs[u], ii[0], ii[1]);
   }
 
   free(bcc);
@@ -365,9 +353,6 @@ void RDL_deleteBCCGraph(RDL_BCCGraph* graph)
   }
   free(graph->node_to_bcc_mapping);
 
-  for (i = 0; i < graph->complete_graph->E; ++i) {
-    free(graph->edge_to_bcc_mapping[i]);
-  }
   free(graph->edge_to_bcc_mapping);
   free(graph->nof_bcc_per_node);
   free(graph);

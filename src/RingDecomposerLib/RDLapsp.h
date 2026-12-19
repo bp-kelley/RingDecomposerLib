@@ -29,10 +29,25 @@ struct RDL_sPathInfo {
   unsigned **dist; /*distance matrix*/
   char **reachable; /*reachable vertices for each vertex via shortest paths
      only using vertices preceding in order pi (1 or 0/reachable or not)*/
-  RDL_graph **dPaths; /*for each vertex: a subgraph of the original graph that
-     stores the shortest paths back to the vertex (in Vismara: U_r).Useful
-     to find paths/edges of a RCF.*/
+  /*
+   * dPaths: for each vertex r a directed subgraph of the original graph that
+   * stores the shortest paths back to r (in Vismara: U_r). Useful to find
+   * paths/edges of a RCF. Filled by RDL_findCycleFams.
+   *
+   * Stored in compressed sparse row form: dPaths[r] holds V+1 start
+   * indices followed by the neighbors, use RDL_DPATH_DEGREE and
+   * RDL_DPATH_NBR to access it.
+   */
+  unsigned V;
+  unsigned **dPaths;
 };
+
+/* number of neighbors of vertex b in the dPaths graph of r */
+#define RDL_DPATH_DEGREE(spi, r, b) \
+  ((spi)->dPaths[r][(b) + 1] - (spi)->dPaths[r][b])
+/* i-th neighbor of vertex b in the dPaths graph of r */
+#define RDL_DPATH_NBR(spi, r, b, i) \
+  ((spi)->dPaths[r][(spi)->V + 1 + (spi)->dPaths[r][b] + (i)])
 
 /** Solves the "All Pairs Shortest Paths" on the Graph and returns the result.
 Allocates space for dPaths, but does not initialize it. */

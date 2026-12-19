@@ -27,6 +27,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "RDLmem.h"
+
 #include "RDLapsp.h"
 #include "RDLbitset.h"
 #include "RDLgraph.h"
@@ -49,9 +51,9 @@ static void RDL_findIndegree(unsigned a, unsigned b,
     return;
   }
   /*for each vertex adjacent to b in U_a*/
-  for(i=0; i<spi->dPaths[a]->degree[b]; ++i)
+  for(i=0; i<RDL_DPATH_DEGREE(spi, a, b); ++i)
   {
-    vertex = spi->dPaths[a]->adjList[b][i][0];
+    vertex = RDL_DPATH_NBR(spi, a, b, i);
     if (indegree[vertex] == UINT_MAX) {
       RDL_findIndegree(a, vertex, indegree, spi);
     }
@@ -100,8 +102,8 @@ double RDL_countPaths(unsigned a, unsigned b,
   while (empty_end) {
     curr = empty_set[empty_end-1];
     --empty_end;
-    for(i=0; i<spi->dPaths[a]->degree[curr]; ++i) {
-      vertex = spi->dPaths[a]->adjList[curr][i][0];
+    for(i=0; i<RDL_DPATH_DEGREE(spi, a, curr); ++i) {
+      vertex = RDL_DPATH_NBR(spi, a, curr, i);
       --indegree[vertex];
       nof_paths[vertex] += nof_paths[curr];
       if (!indegree[vertex]) {
@@ -136,9 +138,9 @@ void RDL_giveVertices(unsigned a, unsigned b, char *array,
   }
   array[b] = 1;
   /*for each vertex adjacent to b in U_a*/
-  for(i=0; i<spi->dPaths[a]->degree[b]; ++i)
+  for(i=0; i<RDL_DPATH_DEGREE(spi, a, b); ++i)
   {
-    vertex = spi->dPaths[a]->adjList[b][i][0];
+    vertex = RDL_DPATH_NBR(spi, a, b, i);
     if (!visited[vertex]) {
       RDL_giveVertices(a, vertex, array, spi, visited);
     }
@@ -158,9 +160,9 @@ void RDL_giveEdges(unsigned a, unsigned b, char *array,
   visited[b] = 1;
 
   /*for each vertex adjacent to b in U_a*/
-  for(i=0; i<spi->dPaths[a]->degree[b]; ++i)
+  for(i=0; i<RDL_DPATH_DEGREE(spi, a, b); ++i)
   {
-    vertex = spi->dPaths[a]->adjList[b][i][0];
+    vertex = RDL_DPATH_NBR(spi, a, b, i);
     edge = RDL_edgeId(gra,b,vertex);
     array[edge] = 1;
     if (!visited[vertex]) {
@@ -285,9 +287,9 @@ static RDL_pathIterator* RDL_pathIteratorNext(RDL_pathIterator *it)
       break;
     }
 
-    if(it->spi->dPaths[top->r]->degree[top->p] > 1)/*split*/
+    if(RDL_DPATH_DEGREE(it->spi, top->r, top->p) > 1)/*split*/
     {
-      vertex = it->spi->dPaths[top->r]->adjList[top->p][top->ai_index][0];
+      vertex = RDL_DPATH_NBR(it->spi, top->r, top->p, top->ai_index);
 
       if (top->ai_index == 0) {
         top->split_copy = malloc(it->compressed_number * sizeof(*top->split_copy));
@@ -312,7 +314,7 @@ static RDL_pathIterator* RDL_pathIteratorNext(RDL_pathIterator *it)
       new_element->ai_index = 0;
       new_element->split_copy = NULL;
       ++top->ai_index;
-      if (top->ai_index >= it->spi->dPaths[top->r]->degree[top->p]) {
+      if (top->ai_index >= RDL_DPATH_DEGREE(it->spi, top->r, top->p)) {
         RDL_stack_pop(it->stack);
         RDL_lpStackElement_delete(top);
       }
@@ -321,7 +323,7 @@ static RDL_pathIterator* RDL_pathIteratorNext(RDL_pathIterator *it)
     }
     else/*not a split*/
     {
-      vertex = it->spi->dPaths[top->r]->adjList[top->p][0][0];
+      vertex = RDL_DPATH_NBR(it->spi, top->r, top->p, 0);
       if(it->mode == 'b')
       {
         RDL_bitset_set(it->compressed_path, RDL_edgeId(it->gra,top->p,vertex));

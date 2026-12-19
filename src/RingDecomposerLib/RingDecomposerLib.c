@@ -26,8 +26,6 @@
 #include <float.h>
 #include <math.h>
 
-#include "RDLmem.h"
-
 #include "RingDecomposerLib.h"
 
 #include "RDLapsp.h"
@@ -58,55 +56,17 @@ void RDL_setOutputFunction(RDL_outputFunction func)
 /* public */
 RDL_graph *RDL_initNewGraph(unsigned V)
 {
-  RDL_graph *graph;
-  RDL_pool *previous;
-  RDL_pool *pool = RDL_pool_new();
-
-  /* the graph and everything calculated from it live in the graph's pool */
-  previous = RDL_pool_activate(pool);
-  graph = RDL_initNewGraph_g(V, 1);
-  graph->pool = pool;
-  RDL_pool_activate(previous);
-
-  return graph;
+  return RDL_initNewGraph_g(V, 1);
 }
 
 /* public, add an edge with range check! */
 unsigned RDL_addUEdge(RDL_graph *gra, RDL_node from, RDL_node to)
 {
-  unsigned result;
-  RDL_pool *previous;
-
-  if (!gra) {
-    RDL_outputFunc(RDL_ERROR, "The graph is NULL.\n");
-    return RDL_INVALID_RESULT;
-  }
-  previous = RDL_pool_activate(gra->pool);
-  result = RDL_addUEdge_g(gra, from, to);
-  RDL_pool_activate(previous);
-  return result;
+  return RDL_addUEdge_g(gra, from, to);
 }
-
-static RDL_data *RDL_calculate_g(RDL_graph *gra);
 
 /* public, the calculation routine */
 RDL_data *RDL_calculate(RDL_graph *gra)
-{
-  RDL_data *data;
-  RDL_pool *previous;
-
-  if (!gra) {
-    RDL_outputFunc(RDL_ERROR, "The graph is NULL.\n");
-    return NULL;
-  }
-  previous = RDL_pool_activate(gra->pool);
-  data = RDL_calculate_g(gra);
-  RDL_pool_activate(previous);
-  return data;
-}
-
-/* the calculation routine, allocates from the graph's pool */
-static RDL_data *RDL_calculate_g(RDL_graph *gra)
 {
   RDL_data *data;
   unsigned i, j, k, urf_index, rcf_index;
@@ -229,12 +189,6 @@ static RDL_data *RDL_calculate_g(RDL_graph *gra)
 void RDL_deleteData(RDL_data *data)
 {
   unsigned i;
-
-  if (data->graph->pool) {
-    /* the data, the graph and all intermediates live in the graph's pool */
-    RDL_pool_delete(data->graph->pool);
-    return;
-  }
 
   for (i = 0; i < data->bccGraphs->nof_bcc; ++i) {
     RDL_deleteAPSP(data->spiPerBCC[i], data->bccGraphs->bcc_graphs[i]->V);

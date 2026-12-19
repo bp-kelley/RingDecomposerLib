@@ -26,8 +26,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "RDLmem.h"
-
 #include "RDLutility.h"
 
 /* number of adjacency entries per vertex stored inside the graph's block */
@@ -44,7 +42,6 @@ static void RDL_initGraph(RDL_graph *gra, unsigned V, char owns_edges)
 
   gra->V = V;
   gra->E = 0;
-  gra->pool = NULL;
 
   gra->adjList = (RDL_edge **)(gra + 1);
   adjStore = (RDL_edge *)(gra->adjList + V);
@@ -124,12 +121,6 @@ void RDL_deleteGraph(RDL_graph *gra)
 {
   unsigned i;
   assert(gra != NULL);
-  if(gra->pool)
-  {
-    /* everything belonging to this graph lives in its pool */
-    RDL_pool_delete(gra->pool);
-    return;
-  }
   if(gra->edges)
   {
     free(gra->edges);

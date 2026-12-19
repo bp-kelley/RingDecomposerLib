@@ -27,8 +27,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "RDLmem.h"
-
 #include "RDLapsp.h"
 #include "RDLbitset.h"
 #include "RDLgraph.h"

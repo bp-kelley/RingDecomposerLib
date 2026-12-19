@@ -22,8 +22,6 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-
-#include "RDLmem.h"
 #include "RDLcycleFams.h"
 #include "RDLrelation.h"
 

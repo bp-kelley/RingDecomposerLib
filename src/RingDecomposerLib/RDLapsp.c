@@ -24,6 +24,8 @@
 #include <limits.h>
 #include <stdio.h>
 
+#include "RDLmem.h"
+
 #include "RDLgraph.h"
 #include "RDLutility.h"
 

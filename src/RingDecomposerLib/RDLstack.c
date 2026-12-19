@@ -22,6 +22,8 @@
 
 #include <stdlib.h>
 
+#include "RDLmem.h"
+
 static const unsigned MinSize = 32;
 
 struct RDL_stack {

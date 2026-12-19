@@ -25,6 +25,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "RDLmem.h"
+
 #include "RDLutility.h"
 
 /** initializes a new graph with the value |V| and the array degree, then
@@ -38,6 +40,7 @@ static void RDL_initGraph(RDL_graph *gra, unsigned V, unsigned *degree, char own
   gra->V = V;
   gra->E = 0;
   gra->degree = degree;
+  gra->pool = NULL;
 
   adjList = malloc(V * sizeof(*adjList));
   for(i=0; i<V; ++i)
@@ -118,6 +121,12 @@ void RDL_deleteGraph(RDL_graph *gra)
 {
   unsigned i;
   assert(gra != NULL);
+  if(gra->pool)
+  {
+    /* everything belonging to this graph lives in its pool */
+    RDL_pool_delete(gra->pool);
+    return;
+  }
   if(gra->edges)
   {
     for(i=0; i<gra->E; ++i)

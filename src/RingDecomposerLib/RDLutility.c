@@ -25,6 +25,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "RDLmem.h"
+
 RDL_outputFunction RDL_outputFunc = RDL_writeNothing;
 
 unsigned **RDL_alloc2DUIntArray(unsigned n, unsigned m)

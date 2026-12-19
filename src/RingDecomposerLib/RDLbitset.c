@@ -21,6 +21,8 @@
 #include <string.h>
 #include <stdlib.h>
 
+#include "RDLmem.h"
+
 #include "RDLbitset.h"
 
 /* add two compressed cycles inplace */

@@ -24,6 +24,8 @@
 #include <limits.h>
 #include <stdlib.h>
 
+#include "RDLmem.h"
+
 #include "RDLgraph.h"
 #include "RDLstack.h"
 
@@ -309,7 +311,7 @@ RDL_BCCGraph* RDL_tarjanBCC(const RDL_graph* graph)
   }
 
   for (u = 0; u < nof_nontrivial_bcc; ++u) {
-    result->bcc_graphs[u] = RDL_initNewGraph(result->nof_nodes_per_bcc[u]);
+    result->bcc_graphs[u] = RDL_initNewGraph_g(result->nof_nodes_per_bcc[u], 1);
   }
 
   for (i = 0; i < graph->E; ++i) {
@@ -335,7 +337,7 @@ RDL_BCCGraph* RDL_tarjanBCC(const RDL_graph* graph)
         assert(0);
       }
     }
-    RDL_addUEdge(result->bcc_graphs[u], ii[0], ii[1]);
+    RDL_addUEdge_g(result->bcc_graphs[u], ii[0], ii[1]);
   }
 
   free(bcc);
